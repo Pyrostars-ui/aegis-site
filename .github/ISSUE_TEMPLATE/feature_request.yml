@@ -1,0 +1,47 @@
+name: Nouvelle fonctionnalité (feat)
+description: Cadrer une nouvelle fonctionnalité avant création de la branche feat/<id>-<description>
+title: "feat(portée): "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Utilise ce formulaire pour définir le besoin et les critères d'acceptation avant d'ouvrir une branche `feat/<numero-issue>-<description-kebab-case>` depuis `develop`.
+
+  - type: dropdown
+    id: stack
+    attributes:
+      label: Stack concernée
+      options:
+        - PHP / Symfony (FrankenPHP + Bootstrap)
+        - JavaScript / Next.js (src/app + Prisma + .module.css + Bootstrap)
+        - Transverse / CI-CD / Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Besoin et contexte
+      description: Quel problème cette fonctionnalité résout-elle ?
+      placeholder: Décris clairement le besoin fonctionnel ou technique.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Critères d'acceptation (résultat attendu)
+      description: Conditions précises permettant de valider que le résultat attendu est atteint avant le merge vers develop.
+      value: |
+        - [ ] Comportement attendu 1
+        - [ ] Comportement attendu 2
+        - [ ] Tests unitaires et d'intégration associés ajoutés et au vert
+    validations:
+      required: true
+
+  - type: textarea
+    id: technical_notes
+    attributes:
+      label: Contraintes d'architecture (optionnel)
+      description: Composants réutilisables à créer, impact Prisma/Doctrine, classes BEM / .module.css.
