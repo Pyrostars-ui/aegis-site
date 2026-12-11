@@ -1,0 +1,46 @@
+name: Rapport de bug (fix / hotfix)
+description: Signaler une anomalie avant création de la branche fix/<id>-<description>
+title: "fix(portée): "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Documente l'anomalie et le comportement attendu avant de créer la branche `fix/<numero-issue>-<description-kebab-case>` depuis `develop`.
+
+  - type: dropdown
+    id: stack
+    attributes:
+      label: Stack concernée
+      options:
+        - PHP / Symfony (FrankenPHP + Bootstrap)
+        - JavaScript / Next.js (src/app + Prisma + .module.css + Bootstrap)
+        - Transverse / CI-CD / Configuration
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description du bug et étapes pour reproduire
+      placeholder: |
+        1. Aller sur '...'
+        2. Cliquer sur '...'
+        3. Constater l'erreur '...'
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Résultat attendu
+      description: Quel est le comportement normal attendu une fois le correctif appliqué ?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sortie d'erreur / logs (sans aucun secret)
+      description: Colle la trace d'erreur exacte en veillant à masquer toute variable d'environnement ou donnée sensible.
+      render: shell
