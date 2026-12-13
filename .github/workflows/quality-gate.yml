@@ -33,7 +33,7 @@ jobs:
         run: npm audit --audit-level=high
 
   php-quality:
-    name: PHP (Syntaxe, Qualité, Tests)
+    name: PHP (PHP-CS-Fixer, PHPStan, PHPUnit)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout dépôt
@@ -60,28 +60,34 @@ jobs:
         if: steps.detect_php.outputs.has_php == 'true' && hashFiles('composer.json') != ''
         run: composer install --no-interaction --prefer-dist
 
-      - name: Contrôle syntaxe PHP (php -l) et outils disponibles
+      - name: Vérifier la présence et l'exécution de PHP-CS-Fixer, PHPStan et PHPUnit
         if: steps.detect_php.outputs.has_php == 'true'
         run: |
           set -euo pipefail
+
           find . -maxdepth 4 -name "*.php" -not -path "./vendor/*" -print0 | xargs -0 -r -n1 php -l
 
-          if [ -x "vendor/bin/php-cs-fixer" ]; then
-            vendor/bin/php-cs-fixer fix --dry-run --diff
+          if [ ! -x "vendor/bin/php-cs-fixer" ]; then
+            echo "ERREUR : vendor/bin/php-cs-fixer est introuvable. Installez-le avant validation." >&2
+            exit 1
           fi
 
-          if [ -x "vendor/bin/phpstan" ]; then
-            vendor/bin/phpstan analyse --no-progress
+          if [ ! -x "vendor/bin/phpstan" ]; then
+            echo "ERREUR : vendor/bin/phpstan est introuvable. Installez-le avant validation." >&2
+            exit 1
           fi
 
-          if [ -x "vendor/bin/phpunit" ]; then
-            vendor/bin/phpunit
-          elif [ -x "vendor/bin/pest" ]; then
-            vendor/bin/pest
+          if [ ! -x "vendor/bin/phpunit" ]; then
+            echo "ERREUR : vendor/bin/phpunit est introuvable. Installez-le avant validation." >&2
+            exit 1
           fi
+
+          vendor/bin/php-cs-fixer fix --dry-run --diff
+          vendor/bin/phpstan analyse --no-progress
+          vendor/bin/phpunit
 
   node-quality:
-    name: Node.js (Lint & Tests)
+    name: Node.js (ESLint & Tests)
     runs-on: ubuntu-latest
     if: hashFiles('package.json') != ''
     steps:
@@ -102,16 +108,33 @@ jobs:
             npm install
           fi
 
-      - name: Exécuter le linter si configuré
+      - name: Vérifier la présence et l'exécution d'ESLint
         run: |
-          if node -e 'const p = require("./package.json"); process.exit(p.scripts && p.scripts.lint ? 0 : 1)'; then
-            npm run lint
-          elif [ -x "node_modules/.bin/eslint" ]; then
-            ./node_modules/.bin/eslint .
+          set -euo pipefail
+
+          ESLINT_BIN=""
+          if [ -x "node_modules/.bin/eslint" ]; then
+            ESLINT_BIN="./node_modules/.bin/eslint"
+          elif command -v eslint >/dev/null 2>&1; then
+            ESLINT_BIN="eslint"
+          else
+            echo "ERREUR : ESLint est introuvable sur ce projet Node.js. Installez-le avant validation." >&2
+            exit 1
           fi
 
-      - name: Exécuter les tests si configurés
-        run: |
-          if node -e 'const p = require("./package.json"); process.exit(p.scripts && p.scripts.test ? 0 : 1)'; then
-            npm test -- --watchAll=false 2>/dev/null || npm test
+          if node -e 'const p = require("./package.json"); process.exit(p.scripts && p.scripts.lint ? 0 : 1)'; then
+            npm run lint
+          else
+            "$ESLINT_BIN" .
           fi
+
+      - name: Vérifier et exécuter le script test obligatoire
+        run: |
+          set -euo pipefail
+
+          if ! node -e 'const p = require("./package.json"); process.exit(p.scripts && typeof p.scripts.test === "string" && p.scripts.test.trim() !== "" ? 0 : 1)'; then
+            echo "ERREUR : aucun script test valide n est defini dans package.json." >&2
+            exit 1
+          fi
+
+          npm test -- --watchAll=false 2>/dev/null || npm test
