@@ -5,6 +5,7 @@ on:
     branches: [develop, main]
   push:
     branches: [develop, main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,7 +34,7 @@ jobs:
         run: npm audit --audit-level=high
 
   php-quality:
-    name: PHP (PHP-CS-Fixer, PHPStan, PHPUnit)
+    name: PHP / Symfony (PHP-CS-Fixer, PHPStan, PHPUnit & Build)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout dépôt
@@ -48,11 +49,10 @@ jobs:
             echo "has_php=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Installer PHP et Composer
+      - name: Installer PHP et Composer (adaptatif)
         if: steps.detect_php.outputs.has_php == 'true'
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.3"
           extensions: mbstring, xml, intl, pdo_pgsql
           coverage: none
 
@@ -60,7 +60,7 @@ jobs:
         if: steps.detect_php.outputs.has_php == 'true' && hashFiles('composer.json') != ''
         run: composer install --no-interaction --prefer-dist
 
-      - name: Vérifier la présence et l'exécution de PHP-CS-Fixer, PHPStan et PHPUnit
+      - name: Vérifier et exécuter PHP-CS-Fixer, PHPStan et PHPUnit (obligatoires)
         if: steps.detect_php.outputs.has_php == 'true'
         run: |
           set -euo pipefail
@@ -86,18 +86,47 @@ jobs:
           vendor/bin/phpstan analyse --no-progress
           vendor/bin/phpunit
 
+      - name: Vérifier le build applicatif Symfony (cache & conteneur prod)
+        if: steps.detect_php.outputs.has_php == 'true' && hashFiles('bin/console') != ''
+        env:
+          APP_ENV: prod
+          APP_DEBUG: "0"
+          APP_SECRET: "ci-build-secret-placeholder-change-me"
+          DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/app?serverVersion=16&charset=utf8"
+        run: |
+          set -euo pipefail
+          php bin/console cache:warmup --env=prod --no-debug
+
   node-quality:
-    name: Node.js (ESLint & Tests)
+    name: Node.js / Next.js (ESLint, Tests & Build)
     runs-on: ubuntu-latest
     if: hashFiles('package.json') != ''
     steps:
       - name: Checkout dépôt
         uses: actions/checkout@v6
 
-      - name: Installer Node.js
+      - name: Détecter un fichier de version Node.js
+        id: node_ver_file
+        run: |
+          if [ -f ".nvmrc" ]; then
+            echo "path=.nvmrc" >> "$GITHUB_OUTPUT"
+          elif [ -f ".node-version" ]; then
+            echo "path=.node-version" >> "$GITHUB_OUTPUT"
+          else
+            echo "path=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Installer Node.js avec .nvmrc ou .node-version si présent
+        if: steps.node_ver_file.outputs.path != ''
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: ${{ steps.node_ver_file.outputs.path }}
+          cache: "npm"
+
+      - name: Installer Node.js (version par défaut si pas de fichier de version)
+        if: steps.node_ver_file.outputs.path == ''
+        uses: actions/setup-node@v4
+        with:
           cache: "npm"
 
       - name: Installer les dépendances
@@ -122,7 +151,7 @@ jobs:
             exit 1
           fi
 
-          if node -e 'const p = require("./package.json"); process.exit(p.scripts && p.scripts.lint ? 0 : 1)'; then
+          if node -e 'const p = require("./package.json"); process.exit(p.scripts && typeof p.scripts.lint === "string" && p.scripts.lint.trim() !== "" ? 0 : 1)'; then
             npm run lint
           else
             "$ESLINT_BIN" .
@@ -138,3 +167,17 @@ jobs:
           fi
 
           npm test -- --watchAll=false 2>/dev/null || npm test
+
+      - name: Vérifier le build applicatif (Next.js / scripts.build)
+        run: |
+          set -euo pipefail
+
+          HAS_BUILD=$(node -e 'const p = require("./package.json"); console.log(p.scripts && typeof p.scripts.build === "string" && p.scripts.build.trim() !== "" ? "1" : "0")')
+          IS_NEXT=$(node -e 'const p = require("./package.json"); const deps = Object.assign({}, p.dependencies, p.devDependencies); console.log(deps.next ? "1" : "0")')
+
+          if [ "$HAS_BUILD" = "1" ]; then
+            npm run build
+          elif [ "$IS_NEXT" = "1" ]; then
+            echo "ERREUR : dépendance next détectée sans script build valide dans package.json." >&2
+            exit 1
+          fi
