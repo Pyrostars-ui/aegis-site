@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
+
+if [ -z "$STAGED_FILES" ]; then
+  exit 0
+fi
+
+# 1. Blocage des fichiers sensibles indexés
+while IFS= read -r file; do
+  base=$(basename "$file")
+  if [[ "$base" == ".env" || "$base" == .env.* || "$file" == secrets/* || "$base" == *.pem || "$base" == *.key || "$base" == *id_rsa* ]]; then
+    echo "ERREUR : fichier sensible détecté dans l'index : $file" >&2
+    exit 1
+  fi
+done <<< "$STAGED_FILES"
+
+# Scan des secrets sur l'index si Gitleaks est installé
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact --no-banner
+fi
+
+# 2. Tout projet PHP (fichiers .php indexés ou composer.json)
+STAGED_PHP=$(echo "$STAGED_FILES" | grep -E '\.php$' || true)
+if [ -n "$STAGED_PHP" ] || [ -f "composer.json" ]; then
+  if [ -n "$STAGED_PHP" ]; then
+    while IFS= read -r php_file; do
+      php -l "$php_file"
+    done <<< "$STAGED_PHP"
+
+    if [ -x "vendor/bin/php-cs-fixer" ]; then
+      while IFS= read -r php_file; do
+        vendor/bin/php-cs-fixer fix --dry-run --diff --path-mode=intersection "$php_file"
+      done <<< "$STAGED_PHP"
+    fi
+
+    if [ -x "vendor/bin/phpstan" ]; then
+      vendor/bin/phpstan analyse --no-progress
+    fi
+  fi
+
+  if [ -x "vendor/bin/phpunit" ]; then
+    vendor/bin/phpunit
+  fi
+fi
+
+# 3. Tout projet Node.js (package.json présent)
+if [ -f "package.json" ]; then
+  STAGED_JS=$(echo "$STAGED_FILES" | grep -E '\.(js|jsx|mjs|cjs|ts|tsx)$' || true)
+
+  if [ -n "$STAGED_JS" ] && [ -x "node_modules/.bin/eslint" ]; then
+    ./node_modules/.bin/eslint $STAGED_JS
+  elif grep -q '"lint"' package.json; then
+    npm run lint --if-present
+  fi
+
+  if grep -q '"test"' package.json; then
+    npm test -- --watchAll=false 2>/dev/null || npm test
+  fi
+fi
