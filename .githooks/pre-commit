@@ -56,7 +56,7 @@ if [ -n "$STAGED_PHP" ] || [ -f "composer.json" ]; then
   vendor/bin/phpunit
 fi
 
-# 3. Projet Node.js : ESLint obligatoire
+# 3. Projet Node.js : ESLint et script test obligatoires
 if [ -f "package.json" ]; then
   ESLINT_BIN=""
   if [ -x "node_modules/.bin/eslint" ]; then
@@ -72,11 +72,14 @@ if [ -f "package.json" ]; then
   if [ -n "$STAGED_JS" ]; then
     # shellcheck disable=SC2086
     "$ESLINT_BIN" $STAGED_JS
-  elif grep -q '"lint"' package.json; then
+  elif node -e 'const p = require("./package.json"); process.exit(p.scripts && typeof p.scripts.lint === "string" && p.scripts.lint.trim() !== "" ? 0 : 1)'; then
     npm run lint
   fi
 
-  if grep -q '"test"' package.json; then
-    npm test -- --watchAll=false 2>/dev/null || npm test
+  if ! node -e 'const p = require("./package.json"); process.exit(p.scripts && typeof p.scripts.test === "string" && p.scripts.test.trim() !== "" ? 0 : 1)'; then
+    echo "ERREUR : aucun script test valide n est defini dans package.json." >&2
+    exit 1
   fi
+
+  npm test -- --watchAll=false 2>/dev/null || npm test
 fi
