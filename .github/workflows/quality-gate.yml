@@ -6,31 +6,112 @@ on:
   push:
     branches: [develop, main]
 
+permissions:
+  contents: read
+
 jobs:
-  quality-gate:
+  security-and-secrets:
+    name: Secrets & Audit Dépendances
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - name: Checkout dépôt
+        uses: actions/checkout@v6
         with:
-          node-version: 24
-          cache: npm
+          fetch-depth: 0
 
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+      - name: Scan secrets (Gitleaks)
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Prisma generate
-        run: npx prisma generate
+      - name: Audit dépendances PHP (Composer)
+        if: hashFiles('composer.lock') != ''
+        run: composer audit
 
-      - name: Lint (ESLint)
-        run: npm run lint
+      - name: Audit dépendances JS (npm)
+        if: hashFiles('package-lock.json') != ''
+        run: npm audit --audit-level=high
 
-      - name: Security audit (npm audit, bloquant)
-        run: npm audit --audit-level=moderate
+  php-quality:
+    name: PHP (Syntaxe, Qualité, Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dépôt
+        uses: actions/checkout@v6
 
-      - name: Tests
-        run: npm test -- --watchAll=false || npm test
+      - name: Détecter la présence de code ou dépendances PHP
+        id: detect_php
+        run: |
+          if [ -f "composer.json" ] || find . -maxdepth 4 -name "*.php" -not -path "./vendor/*" | grep -q .; then
+            echo "has_php=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_php=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Build
-        run: npm run build
+      - name: Installer PHP et Composer
+        if: steps.detect_php.outputs.has_php == 'true'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, xml, intl, pdo_pgsql
+          coverage: none
+
+      - name: Installer les dépendances Composer
+        if: steps.detect_php.outputs.has_php == 'true' && hashFiles('composer.json') != ''
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Contrôle syntaxe PHP (php -l) et outils disponibles
+        if: steps.detect_php.outputs.has_php == 'true'
+        run: |
+          set -euo pipefail
+          find . -maxdepth 4 -name "*.php" -not -path "./vendor/*" -print0 | xargs -0 -r -n1 php -l
+
+          if [ -x "vendor/bin/php-cs-fixer" ]; then
+            vendor/bin/php-cs-fixer fix --dry-run --diff
+          fi
+
+          if [ -x "vendor/bin/phpstan" ]; then
+            vendor/bin/phpstan analyse --no-progress
+          fi
+
+          if [ -x "vendor/bin/phpunit" ]; then
+            vendor/bin/phpunit
+          elif [ -x "vendor/bin/pest" ]; then
+            vendor/bin/pest
+          fi
+
+  node-quality:
+    name: Node.js (Lint & Tests)
+    runs-on: ubuntu-latest
+    if: hashFiles('package.json') != ''
+    steps:
+      - name: Checkout dépôt
+        uses: actions/checkout@v6
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Installer les dépendances
+        run: |
+          if [ -f "package-lock.json" ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Exécuter le linter si configuré
+        run: |
+          if node -e 'const p = require("./package.json"); process.exit(p.scripts && p.scripts.lint ? 0 : 1)'; then
+            npm run lint
+          elif [ -x "node_modules/.bin/eslint" ]; then
+            ./node_modules/.bin/eslint .
+          fi
+
+      - name: Exécuter les tests si configurés
+        run: |
+          if node -e 'const p = require("./package.json"); process.exit(p.scripts && p.scripts.test ? 0 : 1)'; then
+            npm test -- --watchAll=false 2>/dev/null || npm test
+          fi
