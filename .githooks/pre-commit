@@ -21,38 +21,59 @@ if command -v gitleaks >/dev/null 2>&1; then
   gitleaks protect --staged --redact --no-banner
 fi
 
-# 2. Tout projet PHP (fichiers .php indexés ou composer.json)
+
+# 2. Projet PHP : PHP-CS-Fixer, PHPStan et PHPUnit obligatoires
 STAGED_PHP=$(echo "$STAGED_FILES" | grep -E '\.php$' || true)
 if [ -n "$STAGED_PHP" ] || [ -f "composer.json" ]; then
   if [ -n "$STAGED_PHP" ]; then
     while IFS= read -r php_file; do
       php -l "$php_file"
     done <<< "$STAGED_PHP"
-
-    if [ -x "vendor/bin/php-cs-fixer" ]; then
-      while IFS= read -r php_file; do
-        vendor/bin/php-cs-fixer fix --dry-run --diff --path-mode=intersection "$php_file"
-      done <<< "$STAGED_PHP"
-    fi
-
-    if [ -x "vendor/bin/phpstan" ]; then
-      vendor/bin/phpstan analyse --no-progress
-    fi
   fi
 
-  if [ -x "vendor/bin/phpunit" ]; then
-    vendor/bin/phpunit
+  if [ ! -x "vendor/bin/php-cs-fixer" ]; then
+    echo "ERREUR : vendor/bin/php-cs-fixer est introuvable. Installez-le avant de commiter." >&2
+    exit 1
   fi
+
+  if [ ! -x "vendor/bin/phpstan" ]; then
+    echo "ERREUR : vendor/bin/phpstan est introuvable. Installez-le avant de commiter." >&2
+    exit 1
+  fi
+
+  if [ ! -x "vendor/bin/phpunit" ]; then
+    echo "ERREUR : vendor/bin/phpunit est introuvable. Installez-le avant de commiter." >&2
+    exit 1
+  fi
+
+  if [ -n "$STAGED_PHP" ]; then
+    while IFS= read -r php_file; do
+      vendor/bin/php-cs-fixer fix --dry-run --diff --path-mode=intersection "$php_file"
+    done <<< "$STAGED_PHP"
+  fi
+
+  vendor/bin/phpstan analyse --no-progress
+  vendor/bin/phpunit
 fi
 
-# 3. Tout projet Node.js (package.json présent)
+# 3. Projet Node.js : ESLint obligatoire
 if [ -f "package.json" ]; then
-  STAGED_JS=$(echo "$STAGED_FILES" | grep -E '\.(js|jsx|mjs|cjs|ts|tsx)$' || true)
+  ESLINT_BIN=""
+  if [ -x "node_modules/.bin/eslint" ]; then
+    ESLINT_BIN="./node_modules/.bin/eslint"
+  elif command -v eslint >/dev/null 2>&1; then
+    ESLINT_BIN="eslint"
+  else
+    echo "ERREUR : ESLint est introuvable sur ce projet Node.js. Installez-le avant de commiter." >&2
+    exit 1
+  fi
 
-  if [ -n "$STAGED_JS" ] && [ -x "node_modules/.bin/eslint" ]; then
-    ./node_modules/.bin/eslint $STAGED_JS
+  STAGED_JS=$(echo "$STAGED_FILES" | grep -E '\.(js|jsx|mjs|cjs|ts|tsx)$' || true)
+  if [ -n "$STAGED_JS" ]; then
+    # shellcheck disable=SC2086
+    "$ESLINT_BIN" $STAGED_JS
   elif grep -q '"lint"' package.json; then
-    npm run lint --if-present
+    npm run lint
   fi
 
   if grep -q '"test"' package.json; then
