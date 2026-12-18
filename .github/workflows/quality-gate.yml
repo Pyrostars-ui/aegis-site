@@ -20,7 +20,7 @@ jobs:
       node_version_file: ${{ steps.stacks.outputs.node_version_file }}
     steps:
       - name: Checkout dépôt
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Détecter PHP et Node.js
         id: stacks
@@ -56,7 +56,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Checkout dépôt
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -111,7 +111,7 @@ jobs:
       DATABASE_URL: "postgresql://app:app@127.0.0.1:5432/app?serverVersion=16&charset=utf8"
     steps:
       - name: Checkout dépôt
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Installer PHP et Composer (adaptatif)
         uses: shivammathur/setup-php@v2
@@ -186,7 +186,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout dépôt
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Installer Node.js avec .nvmrc ou .node-version si présent
         if: needs.detect.outputs.node_version_file != ''
